@@ -1,0 +1,8 @@
+nl:
+  Clesson\Silverstripe\Autocomplete\Forms\AutocompleteField:
+    PLACEHOLDER: 'Begin met typen...'
+
+  Clesson\Silverstripe\Autocomplete\Controllers\AutocompleteController:
+    NOT_LOGGED_IN: 'U moet ingelogd zijn.'
+    INVALID_SOURCE: 'Ongeldige gegevensbron.'
+

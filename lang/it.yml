@@ -1,0 +1,8 @@
+it:
+  Clesson\Silverstripe\Autocomplete\Forms\AutocompleteField:
+    PLACEHOLDER: 'Iniziare a digitare...'
+
+  Clesson\Silverstripe\Autocomplete\Controllers\AutocompleteController:
+    NOT_LOGGED_IN: 'È necessario effettuare l’accesso.'
+    INVALID_SOURCE: 'Origine dati non valida.'
+

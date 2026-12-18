@@ -14,8 +14,8 @@ A Silverstripe module providing `AutocompleteField`, a form field with async aut
 - SilverStripe 6: `silverstripe/framework ^6` and `silverstripe/admin ^3`
 
 These are the constraints declared by this module; dependencies may impose
-additional requirements. The CodeGuard development dependency requires PHP 8.2
-or newer.
+additional requirements, e.g. the installed Silverstripe version may need a newer
+PHP version.
 
 ## Installation
 

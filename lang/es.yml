@@ -1,0 +1,8 @@
+es:
+  Clesson\Silverstripe\Autocomplete\Forms\AutocompleteField:
+    PLACEHOLDER: 'Empiece a escribir...'
+
+  Clesson\Silverstripe\Autocomplete\Controllers\AutocompleteController:
+    NOT_LOGGED_IN: 'Debe iniciar sesión.'
+    INVALID_SOURCE: 'Fuente de datos no válida.'
+

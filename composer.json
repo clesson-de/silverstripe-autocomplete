@@ -30,11 +30,18 @@
     },
     "require-dev": {
         "clesson-de/silverstripe-codeguard": "^0.0.3",
-        "phpstan/phpstan": "^2.3"
+        "phpstan/phpstan": "^2.3",
+        "phpunit/phpunit": "^11",
+        "silverstripe/sqlite3": "^4"
     },
     "autoload": {
         "psr-4": {
             "Clesson\\Silverstripe\\Autocomplete\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Clesson\\Silverstripe\\Autocomplete\\Tests\\": "tests/"
         }
     },
     "extra": {
@@ -45,7 +52,8 @@
     "config": {
         "allow-plugins": {
             "composer/installers": true,
-            "silverstripe/vendor-plugin": true
+            "silverstripe/vendor-plugin": true,
+            "silverstripe/recipe-plugin": true
         }
     }
 }

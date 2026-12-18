@@ -1,0 +1,8 @@
+fr:
+  Clesson\Silverstripe\Autocomplete\Forms\AutocompleteField:
+    PLACEHOLDER: 'Commencez à saisir...'
+
+  Clesson\Silverstripe\Autocomplete\Controllers\AutocompleteController:
+    NOT_LOGGED_IN: 'Vous devez être connecté.'
+    INVALID_SOURCE: 'Source de données non valide.'
+
