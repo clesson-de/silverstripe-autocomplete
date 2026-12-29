@@ -1,31 +1,50 @@
 (function () {
     'use strict';
 
+    // Waiting time after the last key press before a request is sent
+    var DEBOUNCE_MS = 200;
+
     function initField(root) {
         // Prevent double-initialization
         if (root.dataset.autocompleteInitialized === 'true') { return; }
-        root.dataset.autocompleteInitialized = 'true';
 
         var input = root.querySelector('.ss-autocomplete-field__input');
         var list = root.querySelector('.ss-autocomplete-field__list');
+        var endpoint = root.dataset.endpoint || '';
 
-        if (!input || !list) {
+        if (!input || !list || !endpoint) {
             return;
         }
 
-        var endpoint = root.dataset.endpoint || '';
-        var sourceType = root.dataset.sourceType || 'model';
-        var sourceClass = root.dataset.sourceClass || '';
-        var sourceProperty = root.dataset.sourceProperty || '';
-        var callbackKey = root.dataset.callbackKey || '';
-        var limit = parseInt(root.dataset.limit || '10', 10);
+        root.dataset.autocompleteInitialized = 'true';
+
         var minChars = parseInt(root.dataset.minChars || '2', 10);
         var activeIndex = -1;
+        var timer = null;
+        var pending = null;
+
+        // Stops the waiting and the running request, so that an outdated answer is never shown
+        function cancelRequest() {
+            window.clearTimeout(timer);
+
+            if (pending) {
+                pending.abort();
+                pending = null;
+            }
+        }
 
         function hideList() {
+            cancelRequest();
             list.hidden = true;
             list.innerHTML = '';
             activeIndex = -1;
+        }
+
+        function selectValue(value) {
+            input.value = value;
+            hideList();
+            // Tell the CMS and other scripts about the new value
+            input.dispatchEvent(new Event('change', { bubbles: true }));
         }
 
         function render(items) {
@@ -39,49 +58,55 @@
                 var li = document.createElement('li');
                 li.className = 'ss-autocomplete-field__item';
                 li.textContent = value;
-                li.addEventListener('mousedown', function (event) {
-                    event.preventDefault();
-                    input.value = value;
-                    hideList();
-                });
+                li.addEventListener('click', function () { selectValue(value); });
                 list.appendChild(li);
             });
             list.hidden = false;
             activeIndex = -1;
         }
 
-        function updateActiveItem() {
-            var items = list.querySelectorAll('.ss-autocomplete-field__item');
+        function updateActiveItem(items) {
             items.forEach(function (item, index) {
                 item.classList.toggle('is-active', index === activeIndex);
             });
+            items[activeIndex].scrollIntoView({ block: 'nearest' });
         }
 
         function requestSuggestions(query) {
-            var params = new URLSearchParams({
-                q: query,
-                sourceType: sourceType,
-                sourceClass: sourceClass,
-                sourceProperty: sourceProperty,
-                callbackKey: callbackKey,
-                limit: String(limit)
-            });
+            var controller = new AbortController();
+            var url = new URL(endpoint, document.baseURI);
 
-            return fetch(endpoint + '?' + params.toString(), { credentials: 'same-origin' })
-                .then(function (response) { return response.json(); })
-                .then(function (payload) { return Array.isArray(payload.results) ? payload.results : []; })
-                .catch(function () { return []; });
+            pending = controller;
+            url.searchParams.set('q', query);
+
+            fetch(url, { credentials: 'same-origin', signal: controller.signal })
+                .then(function (response) {
+                    if (!response.ok) { throw new Error('HTTP ' + response.status); }
+                    return response.json();
+                })
+                .then(function (payload) {
+                    if (pending !== controller) { return; }
+                    pending = null;
+                    render(Array.isArray(payload.results) ? payload.results : []);
+                })
+                .catch(function (error) {
+                    if (pending !== controller) { return; }
+                    hideList();
+                    console.warn('Autocomplete request failed:', error);
+                });
         }
 
         input.addEventListener('input', function () {
             var query = input.value.trim();
+
+            cancelRequest();
 
             if (query.length < minChars) {
                 hideList();
                 return;
             }
 
-            requestSuggestions(query).then(render);
+            timer = window.setTimeout(function () { requestSuggestions(query); }, DEBOUNCE_MS);
         });
 
         input.addEventListener('keydown', function (event) {
@@ -94,19 +119,18 @@
             if (event.key === 'ArrowDown') {
                 event.preventDefault();
                 activeIndex = (activeIndex + 1) % items.length;
-                updateActiveItem();
+                updateActiveItem(items);
             }
 
             if (event.key === 'ArrowUp') {
                 event.preventDefault();
                 activeIndex = activeIndex <= 0 ? items.length - 1 : activeIndex - 1;
-                updateActiveItem();
+                updateActiveItem(items);
             }
 
             if (event.key === 'Enter' && activeIndex >= 0) {
                 event.preventDefault();
-                input.value = items[activeIndex].textContent || '';
-                hideList();
+                selectValue(items[activeIndex].textContent || '');
             }
 
             if (event.key === 'Escape') {
@@ -114,9 +138,9 @@
             }
         });
 
-        input.addEventListener('blur', function () {
-            window.setTimeout(hideList, 120);
-        });
+        // Keep the focus in the input while the list is clicked or scrolled
+        list.addEventListener('mousedown', function (event) { event.preventDefault(); });
+        input.addEventListener('blur', hideList);
     }
 
     // Initialize via jQuery Entwine so AJAX-loaded CMS forms are covered.

@@ -6,6 +6,7 @@ A Silverstripe module providing `AutocompleteField`, a form field with async aut
 
 - Suggestion source via **DataObject class + property**
 - Suggestion source via **callback callable**
+- Each value is suggested only once; for database fields, values that start with the query come first
 - Lightweight vanilla JS dropdown UI
 
 ## Requirements
@@ -23,6 +24,23 @@ PHP version.
 composer require clesson-de/silverstripe-autocomplete
 composer vendor-expose
 ```
+
+Flush the cache afterwards, also after an update, e.g. with `vendor/bin/sake flush`
+or by opening the site with `?flush=1`.
+
+### Upgrading from 1.1 or older
+
+Forms that use `setSourceModel()`, `setSourceCallback()`, `setLimit()` and
+`setMinChars()` need no changes. Check custom code for the following:
+
+- The endpoint `/autocomplete-api/search` and `AutocompleteController` were
+  removed. They let every logged-in user read any field of any model, so please
+  update soon.
+- `getSourceType()`, `getSourceClass()`, `getSourceProperty()` and
+  `getCallbackKey()` were removed from `AutocompleteField`. Custom versions of the
+  template `AutocompleteField.ss` have to be adapted.
+- The field ID and extra CSS classes are now on the `<input>` instead of the
+  surrounding `<div>`.
 
 ## Usage
 
@@ -51,9 +69,17 @@ other. `setLimit()` sets the maximum number of suggestions (default: 10), and
 `setMinChars()` sets the minimum input length before a request (default: 2).
 Both values have a minimum of 1.
 
+`AutocompleteField` extends `TextField`, so `setAttribute()`, `setMaxLength()`,
+`setDisabled()` and similar methods work as usual.
+
+A database field is searched with a single query. A computed property (a getter)
+works as well, but all records have to be read one by one. Use a callback for
+large tables.
+
 ### Callback contract
 
 Your callback receives the entered query string and must return an array of strings.
+Every PHP callable is supported, including closures.
 
 ```php
 public static function searchStreetNames(string $query): array
@@ -69,11 +95,17 @@ public static function searchStreetNames(string $query): array
 }
 ```
 
-## API endpoint
+## How the search works
 
-`GET /autocomplete-api/search`
+The search is an action of the field (`.../field/<Name>/search?q=...`) and runs
+through the form that contains it. The browser only sends the query; the source
+is configured on the server and cannot be changed by a request. Users have to be
+logged in.
 
-Request parameters are set automatically by `AutocompleteField`.
+- The field must belong to a form with a controller, otherwise it behaves like a
+  plain text field.
+- In React based forms, such as inline editable Elemental blocks, the field is
+  shown as a plain text field without suggestions.
 
 ## License
 

@@ -4,30 +4,43 @@ declare(strict_types=1);
 
 namespace Clesson\Silverstripe\Autocomplete\Forms;
 
-use InvalidArgumentException;
-use SilverStripe\Control\Controller;
-use SilverStripe\Forms\FormField;
+use Clesson\Silverstripe\Autocomplete\Helpers\SuggestionHelper;
+use SilverStripe\Control\HTTPRequest;
+use SilverStripe\Control\HTTPResponse;
+use SilverStripe\Forms\Form;
+use SilverStripe\Forms\TextField;
+use SilverStripe\Security\Security;
 use SilverStripe\View\Requirements;
 
 /**
- * Form field with async autocomplete suggestions.
+ * Text field with async autocomplete suggestions.
  *
  * Suggestions can be provided by either:
  * - a DataObject class + property, or
- * - a callback callable that receives the user query string.
+ * - a callable that receives the user query string.
+ *
+ * The browser only sends the query. The source stays on the server, because the
+ * search is an action of this field and runs through the form it belongs to.
  *
  * @package Clesson\Silverstripe\Autocomplete
  * @subpackage Forms
  */
-class AutocompleteField extends FormField
+class AutocompleteField extends TextField
 {
+    /**
+     * @config
+     */
+    private static array $allowed_actions = [
+        'search',
+    ];
+
     /** @var string|null DataObject class name used as source. */
     private ?string $sourceClass = null;
 
     /** @var string|null Property name used for suggestion values. */
     private ?string $sourceProperty = null;
 
-    /** @var callable|string|array<int|string, mixed>|null Callback source. */
+    /** @var mixed Callable used as source. */
     private mixed $sourceCallback = null;
 
     /** @var int Maximum number of suggestions to return. */
@@ -55,9 +68,7 @@ class AutocompleteField extends FormField
     /**
      * Configures callback-based suggestions.
      *
-     * Allowed callables: function names and Class::method callables.
-     *
-     * @param callable|string|array<int|string, mixed> $callback
+     * @param callable|string|array<int|string, mixed> $callback Receives the query and returns an array of strings
      * @return static
      */
     public function setSourceCallback(mixed $callback): static
@@ -106,6 +117,21 @@ class AutocompleteField extends FormField
     }
 
     /**
+     * Returns the attributes of the text input.
+     *
+     * @return array<string, mixed>
+     */
+    public function getAttributes(): array
+    {
+        $attributes = parent::getAttributes();
+        $attributes['class'] = trim('text ss-autocomplete-field__input ' . ($attributes['class'] ?? ''));
+        $attributes['autocomplete'] = 'off';
+        $attributes['placeholder'] ??= _t(__CLASS__ . '.PLACEHOLDER', 'Start typing...');
+
+        return $attributes;
+    }
+
+    /**
      * Loads required frontend assets for this field.
      *
      * @param array $properties
@@ -120,69 +146,55 @@ class AutocompleteField extends FormField
     }
 
     /**
-     * Returns the search endpoint URL.
+     * Returns matching suggestions as JSON.
+     *
+     * @param HTTPRequest $request
+     * @return HTTPResponse
+     */
+    public function search(HTTPRequest $request): HTTPResponse
+    {
+        if (!Security::getCurrentUser()) {
+            $this->httpError(403, _t(__CLASS__ . '.NOT_LOGGED_IN', 'You must be logged in.'));
+        }
+
+        $query = trim((string) $request->getVar('q'));
+        $results = mb_strlen($query) < $this->minChars ? [] : $this->getSuggestions($query);
+
+        return HTTPResponse::create((string) json_encode(['results' => $results], JSON_UNESCAPED_UNICODE))
+            ->addHeader('Content-Type', 'application/json')
+            ->addHeader('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Returns the suggestions for a query from the configured source.
+     *
+     * @param string $query
+     * @return array<int, string>
+     */
+    public function getSuggestions(string $query): array
+    {
+        if (is_callable($this->sourceCallback)) {
+            $result = call_user_func($this->sourceCallback, $query);
+
+            return SuggestionHelper::normalize(is_array($result) ? $result : [], $this->limit);
+        }
+
+        return SuggestionHelper::search_model(
+            (string) $this->sourceClass,
+            (string) $this->sourceProperty,
+            $query,
+            $this->limit
+        );
+    }
+
+    /**
+     * Returns the search endpoint URL, or an empty string if the field is not part of a form.
      *
      * @return string
      */
     public function getEndpointURL(): string
     {
-        return Controller::join_links('autocomplete-api', 'search');
-    }
-
-    /**
-     * Returns configured source type.
-     *
-     * @return string One of: model, callback
-     */
-    public function getSourceType(): string
-    {
-        return $this->sourceCallback ? 'callback' : 'model';
-    }
-
-    /**
-     * Returns source model class.
-     *
-     * @return string
-     */
-    public function getSourceClass(): string
-    {
-        return (string) $this->sourceClass;
-    }
-
-    /**
-     * Returns source model property.
-     *
-     * @return string
-     */
-    public function getSourceProperty(): string
-    {
-        return (string) $this->sourceProperty;
-    }
-
-    /**
-     * Returns callback key registered in session.
-     *
-     * @return string
-     */
-    public function getCallbackKey(): string
-    {
-        if (!$this->sourceCallback) {
-            return '';
-        }
-
-        $normalized = $this->normalizeCallback($this->sourceCallback);
-        $session = Controller::curr()?->getRequest()?->getSession();
-
-        if ($session === null) {
-            return '';
-        }
-
-        $map = (array) $session->get('Clesson.Autocomplete.Callbacks');
-        $key = sha1($this->getName() . '|' . $normalized);
-        $map[$key] = $normalized;
-        $session->set('Clesson.Autocomplete.Callbacks', $map);
-
-        return $key;
+        return $this->form instanceof Form ? (string) $this->Link('search') : '';
     }
 
     /**
@@ -204,26 +216,4 @@ class AutocompleteField extends FormField
     {
         return $this->minChars;
     }
-
-    /**
-     * Normalizes callback definitions to a stable string format.
-     *
-     * @param mixed $callback
-     * @return string
-     */
-    private function normalizeCallback(mixed $callback): string
-    {
-        if (is_string($callback)) {
-            return $callback;
-        }
-
-        if (is_array($callback) && count($callback) === 2) {
-            $class = is_object($callback[0]) ? get_class($callback[0]) : (string) $callback[0];
-
-            return $class . '::' . (string) $callback[1];
-        }
-
-        throw new InvalidArgumentException('Unsupported callback format for AutocompleteField.');
-    }
 }
-
